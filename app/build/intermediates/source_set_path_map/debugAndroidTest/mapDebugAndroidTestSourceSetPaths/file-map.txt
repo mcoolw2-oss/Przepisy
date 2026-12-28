@@ -1,0 +1,4 @@
+pl.przepisy.app.test.app-androidTest-0 C:\Users\mcool\AndroidStudioProjects\Przepisy\PRZEPISY_V9\PRZEPISY_AndroidStudio\app\build\generated\res\resValues\androidTest\debug
+pl.przepisy.app.test.app-mergeDebugAndroidTestResources-1 C:\Users\mcool\AndroidStudioProjects\Przepisy\PRZEPISY_V9\PRZEPISY_AndroidStudio\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\merged.dir
+pl.przepisy.app.test.app-mergeDebugAndroidTestResources-2 C:\Users\mcool\AndroidStudioProjects\Przepisy\PRZEPISY_V9\PRZEPISY_AndroidStudio\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\stripped.dir
+pl.przepisy.app.test.app-debugAndroidTest-3 C:\Users\mcool\AndroidStudioProjects\Przepisy\PRZEPISY_V9\PRZEPISY_AndroidStudio\app\build\intermediates\merged_res\debugAndroidTest\mergeDebugAndroidTestResources

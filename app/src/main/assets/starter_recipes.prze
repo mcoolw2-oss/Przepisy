@@ -1,0 +1,28 @@
+{
+  "format": "prze",
+  "version": 2,
+  "recipes": [
+    {
+      "id": "3c25dfe6-ae01-4228-a66b-5a60a0c032cc",
+      "title": "Krem z dyni",
+      "category": "Zupy",
+      "ingredients": [
+        "600 g dyni",
+        "1 marchewka",
+        "700 ml bulionu",
+        "100 ml śmietanki"
+      ],
+      "steps": [
+        "Pokrój warzywa w kostkę.",
+        "Zalej bulionem i gotuj do miękkości.",
+        "Zblenduj zupę i dodaj śmietankę."
+      ],
+      "favorite": false,
+      "adjustedIngredients": [],
+      "photo": null,
+      "photos": [],
+      "source": "",
+      "photoDataArray": []
+    }
+  ]
+}

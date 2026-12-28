@@ -1,0 +1,14 @@
+R_DEF: Internal format may change without notice
+local
+color launcher_background
+drawable category_breakfast
+drawable category_cake
+drawable category_dessert
+drawable category_main
+drawable category_salad
+drawable category_snack
+drawable category_soup
+drawable launcher_foreground
+mipmap ic_launcher
+raw kitchen_bell
+xml shared_recipe_paths

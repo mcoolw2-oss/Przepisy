@@ -1,0 +1,50 @@
+[
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_soup.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_soup.jpg"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/xml_shared_recipe_paths.xml.flat",
+        "source": "pl.przepisy.app-main-55:/xml/shared_recipe_paths.xml"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_snack.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_snack.jpg"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_dessert.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_dessert.jpg"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_launcher_foreground.png.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/launcher_foreground.png"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_cake.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_cake.jpg"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "pl.przepisy.app-main-55:/mipmap-xxxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/raw_kitchen_bell.wav.flat",
+        "source": "pl.przepisy.app-main-55:/raw/kitchen_bell.wav"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "pl.przepisy.app-main-55:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_breakfast.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_breakfast.jpg"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_salad.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_salad.jpg"
+    },
+    {
+        "merged": "pl.przepisy.app-debug-53:/drawable-nodpi_category_main.jpg.flat",
+        "source": "pl.przepisy.app-main-55:/drawable-nodpi/category_main.jpg"
+    }
+]
