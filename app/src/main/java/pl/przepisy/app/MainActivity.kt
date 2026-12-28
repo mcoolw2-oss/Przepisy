@@ -1045,6 +1045,8 @@ private fun ManualScreen(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wróć do ustawień", tint = Accent) }
             Text("Instrukcja obsługi", color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("ver.1", color = Accent, fontSize = 14.sp)
         }
         HorizontalDivider(color = Border)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp),
