@@ -3,7 +3,7 @@ on:
   push:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,5 +29,11 @@ jobs:
           cp "$APK" Przepisy_ver1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: PRZEPISY_V9
-          path: PRZEPISY_V9.apk
+          name: Przepisy_ver1
+          path: Przepisy_ver1.apk
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" "Przepisy_ver1.apk" --target "$GITHUB_SHA" --title "Build ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" --notes "Automated debug APK build." --latest
