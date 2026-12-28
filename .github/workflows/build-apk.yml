@@ -1,9 +1,6 @@
 name: Build Przepisy APK
 on:
   push:
-    paths:
-      - '**.zip'
-      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,25 +16,17 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-      - name: Extract project
-        run: |
-          unzip -o PRZEPISY_V9.zip -d project
-          ROOT=$(find project -name gradlew -type f -print -quit)
-          test -n "$ROOT"
-          echo "PROJECT_DIR=$(dirname "$ROOT")" >> "$GITHUB_ENV"
-          find project -name '*.gradle.kts' -o -name gradle-wrapper.properties | while read -r f; do echo "$f"; grep -E 'compileSdk|targetSdk|distributionUrl|version' "$f" || true; done
       - name: Install SDK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Build APK
         run: |
-          cd "$PROJECT_DIR"
           bash gradlew assembleDebug --stacktrace
       - name: Collect APK
         run: |
-          APK=$(find "$PROJECT_DIR" -path '*/build/outputs/apk/debug/*.apk' -print -quit)
+          APK=$(find app -path '*/build/outputs/apk/debug/*.apk' -print -quit)
           test -n "$APK"
-          cp "$APK" PRZEPISY_V9.apk
+          cp "$APK" Przepisy_ver1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: PRZEPISY_V9
