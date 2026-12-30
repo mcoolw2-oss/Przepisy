@@ -673,13 +673,37 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                 }) { Text("Odrzuć i rozpocznij") } })
         }
 
+        var confirmServerId by rememberSaveable { mutableStateOf<String?>(null) }
+        var sendingRecipe by remember { mutableStateOf(false) }
+        recipes.firstOrNull { it.id == confirmServerId }?.let { recipe ->
+            AlertDialog(onDismissRequest = { confirmServerId = null },
+                title = { Text("Wyślij na serwer") },
+                text = { Text("Przesłać „${recipe.title}” wraz ze zdjęciami do wspólnej bazy? Przepis będzie publiczny po zatwierdzeniu przez administratora.") },
+                dismissButton = { TextButton({ confirmServerId = null }) { Text("Anuluj") } },
+                confirmButton = { Button(enabled = !fileBusy, onClick = {
+                    confirmServerId = null
+                    sendingRecipe = true
+                    fileBusy = true
+                    scope.launch {
+                        try {
+                            val response = withContext(Dispatchers.IO) {
+                                serverRequest("recipes", recipeToJson(recipe, context, true))
+                            }
+                            check(response.optString("status") == "pending") { "Brak potwierdzenia z serwera." }
+                            fileMessage = FileMessage("Wysłano do zatwierdzenia", recipe.title)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { fileMessage = FileMessage("Błąd wysyłki", e.localizedMessage ?: "Sprawdź połączenie z internetem.") }
+                        finally { sendingRecipe = false; fileBusy = false }
+                    }
+                }) { Text("Wyślij") } })
+        }
         val shareTargets = recipes.filter { it.id in shareIds }
         if (shareTargets.isNotEmpty()) {
             val label = if (shareTargets.size == 1) shareTargets.first().title else "Wybrane przepisy (${shareTargets.size})"
             AlertDialog(onDismissRequest = { shareIds = arrayListOf() },
                 title = { Text(if (shareTargets.size == 1) "Udostępnij przepis" else "Eksportuj przepisy") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(label, color = Muted)
                         Button(modifier = Modifier.fillMaxWidth(), enabled = !fileBusy, onClick = {
                             shareIds = arrayListOf()
@@ -721,6 +745,10 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                             shareIds = arrayListOf()
                             exportPicker.launch(exportFileName(shareTargets))
                         }) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Zapisz plik .prze") }
+                        if (shareTargets.size == 1) OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !fileBusy, onClick = {
+                            confirmServerId = shareTargets.single().id
+                            shareIds = arrayListOf()
+                        }) { Icon(Icons.Default.CloudUpload, null); Spacer(Modifier.width(8.dp)); Text("Wyślij na serwer") }
                     }
                 }, confirmButton = { TextButton(onClick = { shareIds = arrayListOf() }) { Text("Anuluj") } })
         }
@@ -823,6 +851,7 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
 
         if (fileBusy) {
             AlertDialog(onDismissRequest = {}, title = { Text(when {
+                sendingRecipe -> "Wysyłanie przepisu…"
                 preparingStarter -> "Przygotowywanie przepisów startowych…"
                 migratingPhotos -> "Optymalizacja zdjęć…"
                 else -> "Przetwarzanie pliku…"
@@ -1035,7 +1064,7 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
             if (window == "contact") ContactForm { window = "" }
             if (window == "notes") AlertDialog(onDismissRequest = { window = "" },
                 title = { Text("Historia zmian") },
-                text = { Text("ver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
+                text = { Text("ver.7 · 30.12.2026\nW menu udostępniania możesz wysłać pojedynczy przepis na serwer.\n\nver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
                 confirmButton = { TextButton({ window = "" }) { Text("Zamknij") } })
             SettingsRow(Icons.Default.Palette, "Motyw aplikacji", arrow = true, onClick = onTheme)
             SettingsRow(Icons.Default.Info, "Instrukcja obsługi", arrow = true, onClick = onManual)
@@ -1059,7 +1088,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
         "5. Składniki i kalkulator foremek" to "Zaznaczaj zebrane składniki — zostaną wyszarzone i przekreślone. Ikona kalkulatora pozwala przeliczyć ilości dla innego rozmiaru tortownicy lub blachy. Wybierz Przenieś do przepisu, aby pokazać wyniki; Wyczyść usuwa przeliczenia bez zmiany oryginalnego przepisu.",
         "6. Gotowanie krok po kroku" to "W Ustawieniach wybierz Krok po kroku, a w przepisie Rozpocznij gotowanie. Wstecz i Dalej zmieniają krok; ekran pozostaje włączony. Podpowiedź wskazuje rozpoznane składniki dla bieżącego kroku. Rozsuń lub zsuń dwa palce na tekście, aby zmienić jego rozmiar. Tryb Cały przepis pokazuje wszystkie kroki naraz.",
         "7. Czytanie i minutnik" to "Ikona głośnika włącza lub wyłącza czytanie kroków przy dostępnym polskim głosie Androida. Dotknij ikony minutnika, ustaw czas i uruchom. Zmiana kroku chowa panel, lecz odliczanie trwa i po zakończeniu rozlega się dzwonek. Ponownie dotknij ikony, aby zatrzymać lub sprawdzić czas.",
-        "8. Import i udostępnianie" to "W Ustawieniach wybierz Import / Eksport, następnie Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację albo zapis pliku.",
+        "8. Import i udostępnianie" to "W Ustawieniach wybierz Import / Eksport, następnie Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację, zapis pliku lub wysłanie przepisu na serwer do zatwierdzenia.",
         "9. Eksport i kopia zapasowa" to "Eksportuj przepisy: zaznacz pojedyncze przepisy, wszystkie albo kategorię, wybierz Dalej, a następnie Wyślij plik, Wyślij tekst lub Zapisz plik. Kopia zapasowa zapisuje cały zbiór do pliku .prze. Zachowuj kopie poza aplikacją, zwłaszcza przed zmianą telefonu lub reinstalacją.",
         "10. Motyw aplikacji" to "W Ustawieniach wybierz Motyw aplikacji, aby przełączyć ciemny lub czarny motyw AMOLED. W tej samej sekcji zmienisz tryb wyświetlania. Przepisy są zapisane lokalnie; po usunięciu danych aplikacji potrzebujesz pliku kopii zapasowej.",
         "11. Wspólna baza" to "Importuj z serwera pozwala pobrać zatwierdzone przepisy. Eksportuj na serwer wysyła wybrane przepisy do moderacji. Internet jest wymagany."
@@ -1083,7 +1112,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.6", color = Accent, fontSize = 14.sp)
+            Text("ver.7", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1941,7 +1970,7 @@ private fun ContactForm(close: () -> Unit) {
         confirmButton = { Button(enabled = !sending && title.isNotBlank() && description.isNotBlank(), onClick = {
             sending = true
             error = ""
-            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","6")
+            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","7")
             scope.launch {
                 try {
                     check(withContext(Dispatchers.IO) { serverRequest("messages", body).optBoolean("ok") }) { "Brak potwierdzenia wysyłki" }
