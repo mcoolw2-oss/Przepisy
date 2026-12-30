@@ -1712,7 +1712,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
     val exporting = mode == "serverExport"
     var token by remember { mutableStateOf(if (admin) AdminCredential.read(context) else "") }
     var rememberLogin by remember { mutableStateOf(true) }
-    var entries by remember { mutableStateOf(if (exporting) local.map { ServerEntry(it.id,it.title,it.category) } else emptyList()) }
+    var entries by remember { mutableStateOf<List<ServerEntry>>(if (exporting) local.map { ServerEntry(it.id,it.title,it.category) } else emptyList()) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var search by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -1746,7 +1746,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
                 Text("Zapamiętaj logowanie")
             }
             Row { TextButton(onClick = { run { load() } }, enabled = !busy) { Text("Zaloguj / odśwież") }
-                TextButton(onClick = { AdminCredential.clear(context); token = ""; entries = emptyList(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
+                TextButton(onClick = { AdminCredential.clear(context); token = ""; entries = emptyList<ServerEntry>(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
         }
         OutlinedTextField(search, { search = it }, label = { Text("Szukaj przepisu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
