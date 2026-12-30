@@ -627,7 +627,7 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                     }
                     "settings" -> SettingsScreen(stepMode, onMode = {
                         stepMode = it; prefs.edit().putBoolean("step_mode", it).apply()
-                    }, onAdd = { openNew() },
+                    },
                         onImport = { importPicker.launch(arrayOf("*/*")) },
                         onExport = { exportSelection = ArrayList(recipes.map { it.id }); showExport = true },
                         onBackup = { exportIds = ArrayList(recipes.map { it.id }); exportPicker.launch("Kopia_przepisow.prze") },
@@ -996,7 +996,7 @@ private fun SettingsRow(icon: ImageVector, label: String, enabled: Boolean = tru
 }
 
 @Composable
-private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit, onAdd: () -> Unit,
+private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
     onImport: () -> Unit, onExport: () -> Unit, onBackup: () -> Unit, onTheme: () -> Unit,
     onManual: () -> Unit, onServerImport: () -> Unit, onServerExport: () -> Unit, onClose: () -> Unit, busy: Boolean, hasRecipes: Boolean) {
     Column(Modifier.fillMaxSize()) {
@@ -1020,15 +1020,32 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit, onAdd: 
             }
             Spacer(Modifier.height(5.dp))
             Text("Zarządzanie przepisami", fontWeight = FontWeight.SemiBold)
-            SettingsRow(Icons.Default.Add, "Dodaj nowy przepis", onClick = onAdd)
-            SettingsRow(Icons.Default.FileUpload, "Importuj plik .prze", !busy, onClick = onImport)
-            SettingsRow(Icons.Default.FileDownload, "Eksportuj przepisy", !busy && hasRecipes, onClick = onExport)
-            SettingsRow(Icons.Default.FileDownload, "Importuj z serwera", !busy, onClick = onServerImport)
-            SettingsRow(Icons.Default.CloudUpload, "Eksportuj na serwer", !busy && hasRecipes, onClick = onServerExport)
-            Spacer(Modifier.height(5.dp))
-            SettingsRow(Icons.Default.CloudUpload, "Kopia zapasowa", !busy && hasRecipes, true, onBackup)
+            var window by rememberSaveable { mutableStateOf("") }
+            SettingsRow(Icons.Default.ImportExport, "Import / Eksport", arrow = true) { window = "files" }
+            if (window == "files") AlertDialog(
+                onDismissRequest = { window = "" }, title = { Text("Import / Eksport") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsRow(Icons.Default.FileUpload, "Importuj plik .prze", !busy) { window = ""; onImport() }
+                    SettingsRow(Icons.Default.FileDownload, "Eksportuj przepisy", !busy && hasRecipes) { window = ""; onExport() }
+                    SettingsRow(Icons.Default.FileDownload, "Importuj z serwera", !busy) { window = ""; onServerImport() }
+                    SettingsRow(Icons.Default.CloudUpload, "Eksportuj na serwer", !busy && hasRecipes) { window = ""; onServerExport() }
+                    Spacer(Modifier.height(5.dp))
+                    SettingsRow(Icons.Default.CloudUpload, "Kopia zapasowa", !busy && hasRecipes, true) { window = ""; onBackup() }
+                } }, confirmButton = { TextButton({ window = "" }) { Text("Zamknij") } })
+            if (window == "contact") ContactForm { window = "" }
+            if (window == "notes") AlertDialog(onDismissRequest = { window = "" },
+                title = { Text("Historia zmian") },
+                text = { Text("ver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
+                confirmButton = { TextButton({ window = "" }) { Text("Zamknij") } })
             SettingsRow(Icons.Default.Palette, "Motyw aplikacji", arrow = true, onClick = onTheme)
             SettingsRow(Icons.Default.Info, "Instrukcja obsługi", arrow = true, onClick = onManual)
+            SettingsRow(Icons.Default.Email, "Kontakt z administratorem", arrow = true) { window = "contact" }
+            SettingsRow(Icons.Default.History, "Historia zmian (Release Notes)", arrow = true) { window = "notes" }
+            val ctx = LocalContext.current
+            SettingsRow(Icons.Default.FileDownload, "Pobierz APK") {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/mcoolw2-oss/Przepisy/releases/latest/download/Moje_przepisy.apk"))) }
+                    .onFailure { Toast.makeText(ctx, "Brak przeglądarki", Toast.LENGTH_SHORT).show() }
+            }
         }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) { Text("Zamknij", color = White) }
@@ -1046,7 +1063,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
         "5. Składniki i kalkulator foremek" to "Zaznaczaj zebrane składniki — zostaną wyszarzone i przekreślone. Ikona kalkulatora pozwala przeliczyć ilości dla innego rozmiaru tortownicy lub blachy. Wybierz Przenieś do przepisu, aby pokazać wyniki; Wyczyść usuwa przeliczenia bez zmiany oryginalnego przepisu.",
         "6. Gotowanie krok po kroku" to "W Ustawieniach wybierz Krok po kroku, a w przepisie Rozpocznij gotowanie. Wstecz i Dalej zmieniają krok; ekran pozostaje włączony. Podpowiedź wskazuje rozpoznane składniki dla bieżącego kroku. Rozsuń lub zsuń dwa palce na tekście, aby zmienić jego rozmiar. Tryb Cały przepis pokazuje wszystkie kroki naraz.",
         "7. Czytanie i minutnik" to "Ikona głośnika włącza lub wyłącza czytanie kroków przy dostępnym polskim głosie Androida. Dotknij ikony minutnika, ustaw czas i uruchom. Zmiana kroku chowa panel, lecz odliczanie trwa i po zakończeniu rozlega się dzwonek. Ponownie dotknij ikony, aby zatrzymać lub sprawdzić czas.",
-        "8. Import i udostępnianie" to "W Ustawieniach wybierz Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację albo zapis pliku.",
+        "8. Import i udostępnianie" to "W Ustawieniach wybierz Import / Eksport, następnie Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację albo zapis pliku.",
         "9. Eksport i kopia zapasowa" to "Eksportuj przepisy: zaznacz pojedyncze przepisy, wszystkie albo kategorię, wybierz Dalej, a następnie Wyślij plik, Wyślij tekst lub Zapisz plik. Kopia zapasowa zapisuje cały zbiór do pliku .prze. Zachowuj kopie poza aplikacją, zwłaszcza przed zmianą telefonu lub reinstalacją.",
         "10. Motyw aplikacji" to "W Ustawieniach wybierz Motyw aplikacji, aby przełączyć ciemny lub czarny motyw AMOLED. W tej samej sekcji zmienisz tryb wyświetlania. Przepisy są zapisane lokalnie; po usunięciu danych aplikacji potrzebujesz pliku kopii zapasowej.",
         "11. Wspólna baza" to "Importuj z serwera pozwala pobrać zatwierdzone przepisy. Eksportuj na serwer wysyła wybrane przepisy do moderacji. Internet jest wymagany."
@@ -1070,7 +1087,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.4", color = Accent, fontSize = 14.sp)
+            Text("ver.5", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1710,6 +1727,8 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
     val scope = rememberCoroutineScope()
     val admin = mode == "serverAdmin"
     val exporting = mode == "serverExport"
+    var unread by remember { mutableStateOf<Int?>(null) }
+    var inbox by remember { mutableStateOf(false) }
     var adminTab by remember { mutableStateOf("pending") }
     var token by remember { mutableStateOf(if (admin) AdminCredential.read(context) else "") }
     var rememberLogin by remember { mutableStateOf(true) }
@@ -1733,6 +1752,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
         val result = withContext(Dispatchers.IO) { serverRequest(if (admin) "admin/" + adminTab else "recipes", token = token.trim()) }
         val a = result.getJSONArray("recipes")
         entries = (0 until a.length()).map { a.getJSONObject(it).let { o -> ServerEntry(o.getString("id"),o.getString("title"),o.getString("category")) } }
+        if (admin) unread = result.optInt("unread", 0)
         if (admin) { if (rememberLogin) AdminCredential.save(context, token.trim()) else AdminCredential.clear(context) }
     }
     LaunchedEffect(mode) { if (!exporting && (!admin || token.isNotBlank())) run { load() } }
@@ -1742,14 +1762,18 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
             Text(if (admin) "Administrator" else if (exporting) "Eksport na serwer" else "Import z serwera", fontSize = 19.sp)
         }
         if (admin) {
-            OutlinedTextField(token, { token = it }, label = { Text("Hasło administratora") }, singleLine = true,
+            OutlinedTextField(token, { token = it; unread = null }, enabled = !busy, label = { Text("Hasło administratora") }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(rememberLogin, { rememberLogin = it })
                 Text("Zapamiętaj logowanie")
             }
             Row { TextButton(onClick = { run { load() } }, enabled = !busy) { Text("Zaloguj / odśwież") }
-                TextButton(onClick = { AdminCredential.clear(context); token = ""; entries = emptyList<ServerEntry>(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
+                TextButton(onClick = { AdminCredential.clear(context); token = ""; unread = null; entries = emptyList<ServerEntry>(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
+        }
+        if (admin && unread != null) {
+            TextButton({ inbox = true }, enabled = !busy) { Text("Wiadomości · $unread nieprzeczytanych") }
+            if (inbox) MessageBox(token.trim(), { unread = it }) { inbox = false }
         }
         if (admin) Row(Modifier.fillMaxWidth()) {
             listOf("published" to "Wszystkie przepisy", "pending" to "Do zatwierdzenia").forEach { (tab, label) ->
@@ -1829,4 +1853,101 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
                     withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId + "/reject", JSONObject(), token.trim()) }; preview = null; load()
                 } }) { Text("Odrzuć") } } else if (admin && adminTab == "published") Row { TextButton(enabled = !busy, onClick = { message = ""; editing = true }) { Text("Edytuj") }; TextButton(enabled = !busy, onClick = { message = ""; deleting = true }) { Text("Usuń") } } })
     }
+}
+
+@Composable
+private fun ContactForm(close: () -> Unit) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = { if (!sending) close() },
+        title = { Text("Kontakt z administratorem") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Zgłoś błąd lub zaproponuj zmianę. Nie podawaj haseł ani danych prywatnych.")
+            OutlinedTextField(title, { title = it.take(100).trimEnd { c -> c.isHighSurrogate() } }, enabled = !sending,
+                singleLine = true, label = { Text("Tytuł") }, supportingText = { Text("${title.length}/100") })
+            OutlinedTextField(description, { description = it.take(2000).trimEnd { c -> c.isHighSurrogate() } }, enabled = !sending,
+                minLines = 4, maxLines = 7, label = { Text("Opis") }, supportingText = { Text("${description.length}/2000") })
+            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        } },
+        dismissButton = { TextButton(close, enabled = !sending) { Text("Anuluj") } },
+        confirmButton = { Button(enabled = !sending && title.isNotBlank() && description.isNotBlank(), onClick = {
+            sending = true
+            error = ""
+            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","5")
+            scope.launch {
+                try {
+                    check(withContext(Dispatchers.IO) { serverRequest("messages", body).optBoolean("ok") }) { "Brak potwierdzenia wysyłki" }
+                    Toast.makeText(context, "Wiadomość wysłana", Toast.LENGTH_LONG).show()
+                    close()
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { error = e.localizedMessage ?: "Nie udało się wysłać wiadomości" }
+                finally { sending = false }
+            }
+        }) { Text(if (sending) "Wysyłanie…" else "Wyślij") } })
+}
+
+@Composable
+private fun MessageBox(key: String, onCount: (Int) -> Unit, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var page by remember { mutableStateOf(0) }
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var selected by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf(false) }
+    fun refresh(target: Int, item: JSONObject? = null, remove: Boolean = false) {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    if (item != null) serverRequest("admin/messages/" + item.getLong("id"), token = key, method = if (remove) "DELETE" else "POST")
+                    serverRequest("admin/messages?page=$target", token = key)
+                }
+                val list = result.getJSONArray("messages")
+                rows = List(list.length()) { list.getJSONObject(it) }
+                onCount(result.getInt("unread"))
+                selected = if (remove) null else item
+                page = target
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.localizedMessage ?: "Błąd połączenia" }
+            finally { busy = false }
+        }
+    }
+    LaunchedEffect(key) { refresh(0) }
+    AlertDialog(onDismissRequest = { if (!busy) { if (selected == null) close() else selected = null } },
+        title = { Text("Wiadomości") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (busy) LinearProgressIndicator()
+            if (error.isNotEmpty()) Text(error)
+            val item = selected
+            if (item != null) {
+                Text(item.getString("title"), fontWeight = FontWeight.Bold)
+                Text(item.getString("description"), modifier = Modifier.padding(vertical = 12.dp))
+                TextButton({ confirm = true }, enabled = !busy) { Text("Usuń wiadomość") }
+                if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Usunąć wiadomość?") },
+                    confirmButton = { TextButton({ confirm = false; refresh(if (page > 0 && rows.size == 1) page - 1 else page, item, true) }) { Text("Usuń") } },
+                    dismissButton = { TextButton({ confirm = false }) { Text("Anuluj") } })
+            } else {
+                if (!busy && rows.isEmpty() && error.isEmpty()) Text("Brak wiadomości")
+                rows.take(20).forEach { row ->
+                    Column(Modifier.fillMaxWidth().clickable(enabled = !busy) { refresh(page, row) }.padding(vertical = 10.dp)) {
+                        Text((if (row.getInt("seen") == 0) "● " else "") + row.getString("title"), fontWeight = FontWeight.Bold)
+                        Text(row.getString("platform") + " ver." + row.getString("version") + " · " +
+                            java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(row.getLong("created"))), fontSize = 12.sp)
+                    }
+                    HorizontalDivider()
+                }
+                Row {
+                    if (page > 0) TextButton({ refresh(page - 1) }, enabled = !busy) { Text("Nowsze") }
+                    if (rows.size > 20) TextButton({ refresh(page + 1) }, enabled = !busy) { Text("Starsze") }
+                }
+            }
+        } },
+        confirmButton = { TextButton({ if (selected == null) close() else selected = null }, enabled = !busy) { Text(if (selected == null) "Zamknij" else "Wróć") } })
 }
