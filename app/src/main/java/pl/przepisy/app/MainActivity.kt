@@ -1035,17 +1035,13 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
             if (window == "contact") ContactForm { window = "" }
             if (window == "notes") AlertDialog(onDismissRequest = { window = "" },
                 title = { Text("Historia zmian") },
-                text = { Text("ver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
+                text = { Text("ver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
                 confirmButton = { TextButton({ window = "" }) { Text("Zamknij") } })
             SettingsRow(Icons.Default.Palette, "Motyw aplikacji", arrow = true, onClick = onTheme)
             SettingsRow(Icons.Default.Info, "Instrukcja obsługi", arrow = true, onClick = onManual)
             SettingsRow(Icons.Default.Email, "Kontakt z administratorem", arrow = true) { window = "contact" }
             SettingsRow(Icons.Default.History, "Historia zmian (Release Notes)", arrow = true) { window = "notes" }
-            val ctx = LocalContext.current
-            SettingsRow(Icons.Default.FileDownload, "Pobierz APK") {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/mcoolw2-oss/Przepisy/releases/latest/download/Moje_przepisy.apk"))) }
-                    .onFailure { Toast.makeText(ctx, "Brak przeglądarki", Toast.LENGTH_SHORT).show() }
-            }
+
         }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) { Text("Zamknij", color = White) }
@@ -1087,7 +1083,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.5", color = Accent, fontSize = 14.sp)
+            Text("ver.6", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1671,13 +1667,28 @@ fun FormFields(type: String, onType: (String) -> Unit, a: String, onA: (String) 
     if (type == "Blacha") OutlinedTextField(value = b, onValueChange = onB, label = { Text("Szerokość (cm)") }, modifier = Modifier.fillMaxWidth())
 }
 
+private const val ADMIN_COOKIE = "__Host-recipe_admin="
+private const val SERVER_ORIGIN = "https://app.moje-przepisy.workers.dev"
+private class AdminLoginRequired(reason: String) : Exception(reason)
+
 private fun serverRequest(path: String, body: JSONObject? = null, token: String = "", method: String = if (body == null) "GET" else "POST"): JSONObject {
-    val connection = java.net.URL("https://app.moje-przepisy.workers.dev/api/" + path).openConnection() as java.net.HttpURLConnection
+    val connection = java.net.URL(SERVER_ORIGIN + "/api/" + path).openConnection() as java.net.HttpURLConnection
     try {
         connection.connectTimeout = 15000
         connection.readTimeout = 30000
         connection.instanceFollowRedirects = false
-        if (token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer " + token)
+        connection.useCaches = false
+        connection.setRequestProperty("Accept", "application/json")
+        if (path.startsWith("admin/")) {
+            connection.setRequestProperty("Origin", SERVER_ORIGIN)
+            if (path == "admin/login") {
+                require(token.isNotBlank() && token.all { it.code in 32..126 }) { "Sprawdź klucz administratora. Wklej sam klucz bez dodatkowych znaków." }
+                connection.setRequestProperty("Authorization", "Bearer " + token)
+            } else {
+                if (!token.startsWith(ADMIN_COOKIE)) throw AdminLoginRequired("Zaloguj się ponownie.")
+                connection.setRequestProperty("Cookie", token)
+            }
+        }
         connection.requestMethod = method
         if (body != null) {
             connection.doOutput = true
@@ -1687,7 +1698,15 @@ private fun serverRequest(path: String, body: JSONObject? = null, token: String 
         val code = connection.responseCode
         val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         val result = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+        if (code == 401) throw AdminLoginRequired(if (path == "admin/login") "Nieprawidłowy klucz administratora." else "Sesja wygasła. Zaloguj się ponownie.")
         check(code in 200..299) { result.optString("error", "Błąd HTTP " + code) }
+        if (path == "admin/login") {
+            val session = connection.getHeaderField("Set-Cookie").orEmpty().substringBefore(';').trim()
+            check(result.optBoolean("ok") && session.startsWith(ADMIN_COOKIE) && session.length > ADMIN_COOKIE.length) {
+                "Serwer nie zwrócił sesji administratora."
+            }
+            result.put("session", session)
+        }
         return result
     } finally { connection.disconnect() }
 }
@@ -1707,7 +1726,9 @@ private object AdminCredential {
     }
     fun read(context: Context): String = runCatching {
         val p = context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE)
-        val raw = Base64.decode(p.getString("token", "") ?: "", Base64.DEFAULT)
+        if (p.contains("token")) p.edit().remove("token").apply()
+        val raw = Base64.decode(p.getString("session", "") ?: "", Base64.DEFAULT)
+        require(raw.size > 28)
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, raw.copyOfRange(0,12)))
         String(cipher.doFinal(raw.copyOfRange(12,raw.size)), Charsets.UTF_8)
@@ -1716,7 +1737,7 @@ private object AdminCredential {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
         val raw = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE).edit().putString("token", Base64.encodeToString(raw, Base64.NO_WRAP)).apply()
+        context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE).edit().putString("session", Base64.encodeToString(raw, Base64.NO_WRAP)).apply()
     }
     fun clear(context: Context) { context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE).edit().clear().apply() }
 }
@@ -1731,6 +1752,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
     var inbox by remember { mutableStateOf(false) }
     var adminTab by remember { mutableStateOf("pending") }
     var token by remember { mutableStateOf(if (admin) AdminCredential.read(context) else "") }
+    var password by remember { mutableStateOf("") }
     var rememberLogin by remember { mutableStateOf(true) }
     var entries by remember { mutableStateOf<List<ServerEntry>>(if (exporting) local.map { ServerEntry(it.id,it.title,it.category) } else emptyList()) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -1741,11 +1763,21 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
     var previewId by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    fun logout() {
+        AdminCredential.clear(context)
+        token = ""; password = ""; unread = null; inbox = false
+        entries = emptyList(); preview = null; editing = false; deleting = false
+        search = ""; message = ""; adminTab = "pending"
+    }
     fun run(task: suspend () -> Unit) {
         if (busy) return
         busy = true; message = ""
         scope.launch {
-            try { task() } catch (e: CancellationException) { throw e } catch (e: Exception) { message = e.localizedMessage ?: "Błąd połączenia" } finally { busy = false }
+            try { task() }
+            catch (e: CancellationException) { throw e }
+            catch (e: AdminLoginRequired) { logout(); message = e.message.orEmpty() }
+            catch (e: Exception) { message = e.localizedMessage ?: "Błąd połączenia" }
+            finally { busy = false }
         }
     }
     suspend fun load() {
@@ -1753,7 +1785,22 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
         val a = result.getJSONArray("recipes")
         entries = (0 until a.length()).map { a.getJSONObject(it).let { o -> ServerEntry(o.getString("id"),o.getString("title"),o.getString("category")) } }
         if (admin) unread = result.optInt("unread", 0)
-        if (admin) { if (rememberLogin) AdminCredential.save(context, token.trim()) else AdminCredential.clear(context) }
+    }
+    fun login() {
+        if (busy || password.isBlank()) return
+        val input = password.trim()
+        val persist = rememberLogin
+        run {
+            val session = withContext(Dispatchers.IO) {
+                serverRequest("admin/login", JSONObject().put("remember", persist), input).getString("session")
+            }
+            password = ""
+            token = session
+            AdminCredential.clear(context)
+            val saved = !persist || runCatching { AdminCredential.save(context, session) }.isSuccess
+            load()
+            if (!saved) message = "Zalogowano bez zapamiętywania sesji na tym urządzeniu."
+        }
     }
     LaunchedEffect(mode) { if (!exporting && (!admin || token.isNotBlank())) run { load() } }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -1761,15 +1808,31 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
             TextButton(onClick = onBack, enabled = !busy) { Text("Wróć") }
             Text(if (admin) "Administrator" else if (exporting) "Eksport na serwer" else "Import z serwera", fontSize = 19.sp)
         }
-        if (admin) {
-            OutlinedTextField(token, { token = it; unread = null }, enabled = !busy, label = { Text("Hasło administratora") }, singleLine = true,
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(rememberLogin, { rememberLogin = it })
-                Text("Zapamiętaj logowanie")
+        if (admin && token.isBlank()) {
+            val keyboard = androidx.compose.ui.platform.LocalFocusManager.current
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding()) {
+                OutlinedTextField(password, { password = it; message = "" }, enabled = !busy,
+                    label = { Text("Klucz administratora") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { keyboard.clearFocus(); login() }),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(rememberLogin, { rememberLogin = it }, enabled = !busy)
+                    Text("Zapamiętaj logowanie")
+                }
+                Button(onClick = { keyboard.clearFocus(); login() }, enabled = !busy && password.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "Logowanie…" else "Zaloguj")
+                }
+                if (message.isNotBlank()) Text(message, color = Accent)
             }
-            Row { TextButton(onClick = { run { load() } }, enabled = !busy) { Text("Zaloguj / odśwież") }
-                TextButton(onClick = { AdminCredential.clear(context); token = ""; unread = null; entries = emptyList<ServerEntry>(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
+            return@Column
+        }
+        if (admin) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Zalogowano", color = Accent, modifier = Modifier.weight(1f))
+            TextButton(onClick = { run { load() } }, enabled = !busy) { Text("Odśwież") }
+            TextButton(onClick = { logout() }, enabled = !busy) { Text("Wyloguj") }
         }
         if (admin && unread != null) {
             TextButton({ inbox = true }, enabled = !busy) { Text("Wiadomości · $unread nieprzeczytanych") }
@@ -1783,6 +1846,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
         OutlinedTextField(search, { search = it }, label = { Text("Szukaj przepisu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotBlank()) Text(message, color = Accent)
+        if (admin && !busy && entries.isEmpty() && message.isBlank()) Text(if (adminTab == "pending") "Brak przepisów do zatwierdzenia." else "Brak opublikowanych przepisów.", color = Muted)
         if (!admin) Row {
             TextButton(onClick = { selected = entries.map { it.id }.toSet() }, enabled = !busy) { Text("Wszystkie") }
             TextButton(onClick = { selected = emptySet() }, enabled = !busy) { Text("Wyczyść") }
@@ -1877,7 +1941,7 @@ private fun ContactForm(close: () -> Unit) {
         confirmButton = { Button(enabled = !sending && title.isNotBlank() && description.isNotBlank(), onClick = {
             sending = true
             error = ""
-            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","5")
+            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","6")
             scope.launch {
                 try {
                     check(withContext(Dispatchers.IO) { serverRequest("messages", body).optBoolean("ok") }) { "Brak potwierdzenia wysyłki" }
