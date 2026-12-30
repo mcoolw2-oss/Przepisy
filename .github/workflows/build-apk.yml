@@ -26,14 +26,14 @@ jobs:
         run: |
           APK=$(find app -path '*/build/outputs/apk/debug/*.apk' -print -quit)
           test -n "$APK"
-          cp "$APK" Przepisy_ver1.apk
+          cp "$APK" Moje_przepisy.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Przepisy_ver1
-          path: Przepisy_ver1.apk
+          name: Moje_przepisy
+          path: Moje_przepisy.apk
       - name: Publish direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" "Przepisy_ver1.apk" --target "$GITHUB_SHA" --title "Build ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" --notes "Automated debug APK build." --latest
+          gh release create "$TAG" "Moje_przepisy.apk" --target "$GITHUB_SHA" --title "Build ${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" --notes "Automated debug APK build." --latest
