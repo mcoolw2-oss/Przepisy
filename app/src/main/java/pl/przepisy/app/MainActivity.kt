@@ -545,6 +545,8 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
     fun goBack() {
         when (page) {
             "manual" -> page = "settings"
+            "serverImport", "serverExport" -> page = "settings"
+            "serverAdmin" -> page = "manual"
             "settings" -> page = settingsReturn
             "calculator" -> page = previousPage
             "detail" -> if (stepIndex >= 0) { stepIndex = -1; timer.expanded = false }
@@ -564,7 +566,7 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                 if (page == "home") TopAppBar(
                     title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Default.Home, null, tint = Accent, modifier = Modifier.size(22.dp))
-                        Text("PRZEPISY", color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("MOJE PRZEPISY", color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     } },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg)
                 )
@@ -631,8 +633,13 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                         onBackup = { exportIds = ArrayList(recipes.map { it.id }); exportPicker.launch("Kopia_przepisow.prze") },
                         onTheme = { showTheme = true },
                         onManual = { page = "manual" },
+                        onServerImport = { page = "serverImport" }, onServerExport = { page = "serverExport" },
                         onClose = { goBack() }, busy = fileBusy, hasRecipes = recipes.isNotEmpty())
-                    "manual" -> ManualScreen(onBack = { goBack() })
+                    "manual" -> ManualScreen(onBack = { goBack() }, onAdmin = { page = "serverAdmin" })
+                    "serverImport", "serverExport", "serverAdmin" -> ServerRecipesScreen(page, recipes, onBack = { page = if (page == "serverAdmin") "manual" else "settings" }, onImported = { incoming ->
+                        if (commitRecipes(mergeImported(recipes, incoming))) fileMessage = FileMessage("Zaimportowano przepisy", "Dodano do kolekcji.", incoming.map { it.title to it.category })
+                        else removeUnusedPhotos(context, incoming.flatMap { it.allPhotos() }, recipes)
+                    })
                 }
             }
         }
@@ -991,7 +998,7 @@ private fun SettingsRow(icon: ImageVector, label: String, enabled: Boolean = tru
 @Composable
 private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit, onAdd: () -> Unit,
     onImport: () -> Unit, onExport: () -> Unit, onBackup: () -> Unit, onTheme: () -> Unit,
-    onManual: () -> Unit, onClose: () -> Unit, busy: Boolean, hasRecipes: Boolean) {
+    onManual: () -> Unit, onServerImport: () -> Unit, onServerExport: () -> Unit, onClose: () -> Unit, busy: Boolean, hasRecipes: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1016,6 +1023,8 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit, onAdd: 
             SettingsRow(Icons.Default.Add, "Dodaj nowy przepis", onClick = onAdd)
             SettingsRow(Icons.Default.FileUpload, "Importuj plik .prze", !busy, onClick = onImport)
             SettingsRow(Icons.Default.FileDownload, "Eksportuj przepisy", !busy && hasRecipes, onClick = onExport)
+            SettingsRow(Icons.Default.FileDownload, "Importuj z serwera", !busy, onClick = onServerImport)
+            SettingsRow(Icons.Default.CloudUpload, "Eksportuj na serwer", !busy && hasRecipes, onClick = onServerExport)
             Spacer(Modifier.height(5.dp))
             SettingsRow(Icons.Default.CloudUpload, "Kopia zapasowa", !busy && hasRecipes, true, onBackup)
             SettingsRow(Icons.Default.Palette, "Motyw aplikacji", arrow = true, onClick = onTheme)
@@ -1028,7 +1037,7 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit, onAdd: 
 }
 
 @Composable
-private fun ManualScreen(onBack: () -> Unit) {
+private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
     val sections = listOf(
         "1. Przepisy i ulubione" to "Na ekranie głównym wybierz kategorię albo wyszukaj nazwę lub składnik. Dotknij przepisu, aby go otworzyć. Serduszko dodaje go do Ulubionych, a kosz na liście usuwa po potwierdzeniu. Przepisy startowe dodają się tylko raz, gdy zbiór jest pusty.",
         "2. Dodawanie i edycja" to "Na dole wybierz Dodaj przepis. Wpisz nazwę, kategorię, składniki (każdy w osobnym wierszu) i sposób przygotowania. Każde zdanie lub nowy wiersz tworzy krok; licznik pod polem pokazuje ich liczbę. Ołówek u góry przepisu otwiera edycję.",
@@ -1039,7 +1048,8 @@ private fun ManualScreen(onBack: () -> Unit) {
         "7. Czytanie i minutnik" to "Ikona głośnika włącza lub wyłącza czytanie kroków przy dostępnym polskim głosie Androida. Dotknij ikony minutnika, ustaw czas i uruchom. Zmiana kroku chowa panel, lecz odliczanie trwa i po zakończeniu rozlega się dzwonek. Ponownie dotknij ikony, aby zatrzymać lub sprawdzić czas.",
         "8. Import i udostępnianie" to "W Ustawieniach wybierz Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację albo zapis pliku.",
         "9. Eksport i kopia zapasowa" to "Eksportuj przepisy: zaznacz pojedyncze przepisy, wszystkie albo kategorię, wybierz Dalej, a następnie Wyślij plik, Wyślij tekst lub Zapisz plik. Kopia zapasowa zapisuje cały zbiór do pliku .prze. Zachowuj kopie poza aplikacją, zwłaszcza przed zmianą telefonu lub reinstalacją.",
-        "10. Motyw aplikacji" to "W Ustawieniach wybierz Motyw aplikacji, aby przełączyć ciemny lub czarny motyw AMOLED. W tej samej sekcji zmienisz tryb wyświetlania. Przepisy są zapisane lokalnie; po usunięciu danych aplikacji potrzebujesz pliku kopii zapasowej."
+        "10. Motyw aplikacji" to "W Ustawieniach wybierz Motyw aplikacji, aby przełączyć ciemny lub czarny motyw AMOLED. W tej samej sekcji zmienisz tryb wyświetlania. Przepisy są zapisane lokalnie; po usunięciu danych aplikacji potrzebujesz pliku kopii zapasowej.",
+        "11. Wspólna baza" to "Importuj z serwera pozwala pobrać zatwierdzone przepisy. Eksportuj na serwer wysyła wybrane przepisy do moderacji. Internet jest wymagany."
     )
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1060,8 +1070,9 @@ private fun ManualScreen(onBack: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.1", color = Accent, fontSize = 14.sp)
+            Text("ver.2", color = Accent, fontSize = 14.sp)
         }
+        TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
             OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) {
                 Text("Wróć do ustawień", color = White)
@@ -1641,4 +1652,151 @@ fun FormFields(type: String, onType: (String) -> Unit, a: String, onA: (String) 
     }
     OutlinedTextField(value = a, onValueChange = onA, label = { Text(if (type == "Tortownica") "Średnica (cm)" else "Długość (cm)") }, modifier = Modifier.fillMaxWidth())
     if (type == "Blacha") OutlinedTextField(value = b, onValueChange = onB, label = { Text("Szerokość (cm)") }, modifier = Modifier.fillMaxWidth())
+}
+
+private fun serverRequest(path: String, body: JSONObject? = null, token: String = ""): JSONObject {
+    val connection = java.net.URL("https://app.moje-przepisy.workers.dev/api/" + path).openConnection() as java.net.HttpURLConnection
+    try {
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+        connection.instanceFollowRedirects = false
+        if (token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer " + token)
+        if (body != null) {
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        }
+        val code = connection.responseCode
+        val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val result = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+        check(code in 200..299) { result.optString("error", "Błąd HTTP " + code) }
+        return result
+    } finally { connection.disconnect() }
+}
+
+private data class ServerEntry(val id: String, val title: String, val category: String)
+
+private object AdminCredential {
+    private const val alias = "recipe_admin_aes"
+    private fun key(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(alias, null) as? javax.crypto.SecretKey)?.let { return it }
+        return javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+        }.generateKey()
+    }
+    fun read(context: Context): String = runCatching {
+        val p = context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE)
+        val raw = Base64.decode(p.getString("token", "") ?: "", Base64.DEFAULT)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, raw.copyOfRange(0,12)))
+        String(cipher.doFinal(raw.copyOfRange(12,raw.size)), Charsets.UTF_8)
+    }.getOrDefault("")
+    fun save(context: Context, token: String) {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        val raw = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE).edit().putString("token", Base64.encodeToString(raw, Base64.NO_WRAP)).apply()
+    }
+    fun clear(context: Context) { context.getSharedPreferences("admin_secure", Context.MODE_PRIVATE).edit().clear().apply() }
+}
+
+@Composable
+private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () -> Unit, onImported: (List<Recipe>) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val admin = mode == "serverAdmin"
+    val exporting = mode == "serverExport"
+    var token by remember { mutableStateOf(if (admin) AdminCredential.read(context) else "") }
+    var rememberLogin by remember { mutableStateOf(true) }
+    var entries by remember { mutableStateOf(if (exporting) local.map { ServerEntry(it.id,it.title,it.category) } else emptyList()) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var search by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf<JSONObject?>(null) }
+    var previewId by remember { mutableStateOf("") }
+    fun run(task: suspend () -> Unit) {
+        if (busy) return
+        busy = true; message = ""
+        scope.launch {
+            try { task() } catch (e: CancellationException) { throw e } catch (e: Exception) { message = e.localizedMessage ?: "Błąd połączenia" } finally { busy = false }
+        }
+    }
+    suspend fun load() {
+        val result = withContext(Dispatchers.IO) { serverRequest(if (admin) "admin/pending" else "recipes", token = token.trim()) }
+        val a = result.getJSONArray("recipes")
+        entries = (0 until a.length()).map { a.getJSONObject(it).let { o -> ServerEntry(o.getString("id"),o.getString("title"),o.getString("category")) } }
+        if (admin) { if (rememberLogin) AdminCredential.save(context, token.trim()) else AdminCredential.clear(context) }
+    }
+    LaunchedEffect(mode) { if (!exporting && (!admin || token.isNotBlank())) run { load() } }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack, enabled = !busy) { Text("Wróć") }
+            Text(if (admin) "Administrator" else if (exporting) "Eksport na serwer" else "Import z serwera", fontSize = 19.sp)
+        }
+        if (admin) {
+            OutlinedTextField(token, { token = it }, label = { Text("Hasło administratora") }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(rememberLogin, { rememberLogin = it })
+                Text("Zapamiętaj logowanie")
+            }
+            Row { TextButton(onClick = { run { load() } }, enabled = !busy) { Text("Zaloguj / odśwież") }
+                TextButton(onClick = { AdminCredential.clear(context); token = ""; entries = emptyList(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
+        }
+        OutlinedTextField(search, { search = it }, label = { Text("Szukaj przepisu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (message.isNotBlank()) Text(message, color = Accent)
+        if (!admin) Row {
+            TextButton(onClick = { selected = entries.map { it.id }.toSet() }, enabled = !busy) { Text("Wszystkie") }
+            TextButton(onClick = { selected = emptySet() }, enabled = !busy) { Text("Wyczyść") }
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            items(entries.filter { (it.title + " " + it.category).contains(search, true) }, key = { it.id }) { item ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!admin) Checkbox(item.id in selected, { selected = if (it) selected + item.id else selected - item.id }, enabled = !busy)
+                    Column(Modifier.weight(1f)) { Text(item.title); Text(item.category, color = Muted, fontSize = 12.sp) }
+                    if (!exporting) TextButton(onClick = { run {
+                        previewId = item.id
+                        preview = withContext(Dispatchers.IO) { serverRequest((if (admin) "admin/" else "") + "recipes/" + item.id, token = token.trim()) }
+                    } }, enabled = !busy) { Text("Podgląd") }
+                }
+                HorizontalDivider()
+            }
+        }
+        if (!admin) Button(enabled = selected.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
+            if (exporting) {
+                var sent = 0
+                for (recipe in local.filter { it.id in selected }) {
+                    try { withContext(Dispatchers.IO) { serverRequest("recipes", recipeToJson(recipe, context, true)) }; sent++; selected = selected - recipe.id }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { error("Wysłano: " + sent + ". " + recipe.title + ": " + e.localizedMessage) }
+                }
+                message = "Wysłano do zatwierdzenia: " + sent
+            } else {
+                val imported = withContext(Dispatchers.IO) {
+                    val array = JSONArray()
+                    selected.forEach { array.put(serverRequest("recipes/" + it)) }
+                    importRecipes(array.toString(), context)
+                }
+                onImported(imported); selected = emptySet()
+            }
+        } }) { Text(if (exporting) "Wyślij na serwer" else "Importuj zaznaczone") }
+    }
+    preview?.let { item ->
+        AlertDialog(onDismissRequest = { if (!busy) preview = null }, title = { Text(item.optString("title")) },
+            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                Text(jsonLines(item.opt("ingredients")).joinToString("\n")); Spacer(Modifier.height(12.dp)); Text(jsonLines(item.opt("steps")).joinToString("\n\n"))
+            } }, confirmButton = { if (admin) TextButton(enabled = !busy, onClick = { run {
+                withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId + "/approve", JSONObject(), token.trim()) }; preview = null; load()
+            } }) { Text("Zatwierdź") } else TextButton(onClick = { preview = null }) { Text("Zamknij") } },
+            dismissButton = { if (admin) Row { TextButton(enabled = !busy, onClick = { preview = null }) { Text("Zamknij") }
+                TextButton(enabled = !busy, onClick = { run {
+                    withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId + "/reject", JSONObject(), token.trim()) }; preview = null; load()
+                } }) { Text("Odrzuć") } } })
+    }
 }
