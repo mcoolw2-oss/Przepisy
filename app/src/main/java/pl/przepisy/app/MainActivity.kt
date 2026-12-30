@@ -1070,7 +1070,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.3", color = Accent, fontSize = 14.sp)
+            Text("ver.4", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1654,15 +1654,15 @@ fun FormFields(type: String, onType: (String) -> Unit, a: String, onA: (String) 
     if (type == "Blacha") OutlinedTextField(value = b, onValueChange = onB, label = { Text("Szerokość (cm)") }, modifier = Modifier.fillMaxWidth())
 }
 
-private fun serverRequest(path: String, body: JSONObject? = null, token: String = ""): JSONObject {
+private fun serverRequest(path: String, body: JSONObject? = null, token: String = "", method: String = if (body == null) "GET" else "POST"): JSONObject {
     val connection = java.net.URL("https://app.moje-przepisy.workers.dev/api/" + path).openConnection() as java.net.HttpURLConnection
     try {
         connection.connectTimeout = 15000
         connection.readTimeout = 30000
         connection.instanceFollowRedirects = false
         if (token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer " + token)
+        connection.requestMethod = method
         if (body != null) {
-            connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -1720,6 +1720,8 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
     var message by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<JSONObject?>(null) }
     var previewId by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     fun run(task: suspend () -> Unit) {
         if (busy) return
         busy = true; message = ""
@@ -1794,7 +1796,29 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
         } }) { Text(if (exporting) "Wyślij na serwer" else "Importuj zaznaczone") }
     }
     preview?.let { item ->
-        AlertDialog(onDismissRequest = { if (!busy) preview = null }, title = { Text(item.optString("title")) },
+        if (editing) {
+            var title by remember(item) { mutableStateOf(item.optString("title")) }
+            var category by remember(item) { mutableStateOf(item.optString("category")) }
+            var ingredients by remember(item) { mutableStateOf(jsonLines(item.opt("ingredients")).joinToString("\n")) }
+            var steps by remember(item) { mutableStateOf(jsonLines(item.opt("steps")).joinToString("\n")) }
+            var source by remember(item) { mutableStateOf(item.optString("source")) }
+            AlertDialog(onDismissRequest = { if (!busy) editing = false }, title = { Text("Edytuj przepis") }, text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Nazwa") })
+                    Text("Kategoria")
+                    listOf("Ciasta i desery","Torty","Dania główne","Przekąski","Śniadania","Zupy","Sałatki").forEach { cat -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(category == cat, { category = cat }); Text(cat) } }
+                    OutlinedTextField(ingredients, { ingredients = it }, label = { Text("Składniki") })
+                    OutlinedTextField(steps, { steps = it }, label = { Text("Przygotowanie") })
+                    OutlinedTextField(source, { source = it }, label = { Text("Źródło") })
+                    if (message.isNotBlank()) Text(message, color = Accent)
+                }
+            }, confirmButton = { TextButton(enabled = !busy && title.isNotBlank() && ingredients.isNotBlank() && steps.isNotBlank(), onClick = { run {
+                val payload = JSONObject(item.toString()).put("title", title.trim()).put("category", category).put("ingredients", JSONArray(ingredients.lines().map { it.trim() }.filter { it.isNotEmpty() })).put("steps", JSONArray(steps.lines().map { it.trim() }.filter { it.isNotEmpty() })).put("source", source)
+                withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId, payload, token.trim(), "PUT") }; editing = false; preview = null; load()
+            } }) { Text("Zapisz") } }, dismissButton = { TextButton(enabled = !busy, onClick = { editing = false }) { Text("Anuluj") } })
+        } else if (deleting) {
+            AlertDialog(onDismissRequest = { if (!busy) deleting = false }, title = { Text("Usunąć przepis z serwera?") }, text = { Text(item.optString("title") + "\n" + message) }, confirmButton = { TextButton(enabled = !busy, onClick = { run { withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId, token = token.trim(), method = "DELETE") }; deleting = false; preview = null; load() } }) { Text("Usuń") } }, dismissButton = { TextButton(enabled = !busy, onClick = { deleting = false }) { Text("Anuluj") } })
+        } else AlertDialog(onDismissRequest = { if (!busy) preview = null }, title = { Text(item.optString("title")) },
             text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                 Text(jsonLines(item.opt("ingredients")).joinToString("\n")); Spacer(Modifier.height(12.dp)); Text(jsonLines(item.opt("steps")).joinToString("\n\n"))
             } }, confirmButton = { if (admin && adminTab == "pending") TextButton(enabled = !busy, onClick = { run {
@@ -1803,6 +1827,6 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
             dismissButton = { if (admin && adminTab == "pending") Row { TextButton(enabled = !busy, onClick = { preview = null }) { Text("Zamknij") }
                 TextButton(enabled = !busy, onClick = { run {
                     withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId + "/reject", JSONObject(), token.trim()) }; preview = null; load()
-                } }) { Text("Odrzuć") } } })
+                } }) { Text("Odrzuć") } } else if (admin && adminTab == "published") Row { TextButton(enabled = !busy, onClick = { message = ""; editing = true }) { Text("Edytuj") }; TextButton(enabled = !busy, onClick = { message = ""; deleting = true }) { Text("Usuń") } } })
     }
 }
