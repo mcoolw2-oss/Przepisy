@@ -1070,7 +1070,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.2", color = Accent, fontSize = 14.sp)
+            Text("ver.3", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1710,6 +1710,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
     val scope = rememberCoroutineScope()
     val admin = mode == "serverAdmin"
     val exporting = mode == "serverExport"
+    var adminTab by remember { mutableStateOf("pending") }
     var token by remember { mutableStateOf(if (admin) AdminCredential.read(context) else "") }
     var rememberLogin by remember { mutableStateOf(true) }
     var entries by remember { mutableStateOf<List<ServerEntry>>(if (exporting) local.map { ServerEntry(it.id,it.title,it.category) } else emptyList()) }
@@ -1727,7 +1728,7 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
         }
     }
     suspend fun load() {
-        val result = withContext(Dispatchers.IO) { serverRequest(if (admin) "admin/pending" else "recipes", token = token.trim()) }
+        val result = withContext(Dispatchers.IO) { serverRequest(if (admin) "admin/" + adminTab else "recipes", token = token.trim()) }
         val a = result.getJSONArray("recipes")
         entries = (0 until a.length()).map { a.getJSONObject(it).let { o -> ServerEntry(o.getString("id"),o.getString("title"),o.getString("category")) } }
         if (admin) { if (rememberLogin) AdminCredential.save(context, token.trim()) else AdminCredential.clear(context) }
@@ -1747,6 +1748,11 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
             }
             Row { TextButton(onClick = { run { load() } }, enabled = !busy) { Text("Zaloguj / odśwież") }
                 TextButton(onClick = { AdminCredential.clear(context); token = ""; entries = emptyList<ServerEntry>(); preview = null }, enabled = !busy) { Text("Wyloguj") } }
+        }
+        if (admin) Row(Modifier.fillMaxWidth()) {
+            listOf("published" to "Wszystkie przepisy", "pending" to "Do zatwierdzenia").forEach { (tab, label) ->
+                TextButton(modifier = Modifier.weight(1f), enabled = !busy && token.isNotBlank(), onClick = { adminTab = tab; entries = emptyList(); run { load() } }) { Text(label, color = if (adminTab == tab) Accent else Muted) }
+            }
         }
         OutlinedTextField(search, { search = it }, label = { Text("Szukaj przepisu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1791,10 +1797,10 @@ private fun ServerRecipesScreen(mode: String, local: List<Recipe>, onBack: () ->
         AlertDialog(onDismissRequest = { if (!busy) preview = null }, title = { Text(item.optString("title")) },
             text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                 Text(jsonLines(item.opt("ingredients")).joinToString("\n")); Spacer(Modifier.height(12.dp)); Text(jsonLines(item.opt("steps")).joinToString("\n\n"))
-            } }, confirmButton = { if (admin) TextButton(enabled = !busy, onClick = { run {
+            } }, confirmButton = { if (admin && adminTab == "pending") TextButton(enabled = !busy, onClick = { run {
                 withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId + "/approve", JSONObject(), token.trim()) }; preview = null; load()
             } }) { Text("Zatwierdź") } else TextButton(onClick = { preview = null }) { Text("Zamknij") } },
-            dismissButton = { if (admin) Row { TextButton(enabled = !busy, onClick = { preview = null }) { Text("Zamknij") }
+            dismissButton = { if (admin && adminTab == "pending") Row { TextButton(enabled = !busy, onClick = { preview = null }) { Text("Zamknij") }
                 TextButton(enabled = !busy, onClick = { run {
                     withContext(Dispatchers.IO) { serverRequest("admin/recipes/" + previewId + "/reject", JSONObject(), token.trim()) }; preview = null; load()
                 } }) { Text("Odrzuć") } } })
