@@ -111,6 +111,14 @@ class MainActivity : ComponentActivity() {
                 ?: intent?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
             else -> null
         }
+        val sharedText = if (intent?.action == Intent.ACTION_SEND && uri == null)
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() else null
+        if (sharedText != null) {
+            val link = sharedText.split(Regex("\\s+")).firstOrNull { shareId(it) != null }
+            if (link == null) Toast.makeText(this, "Brak linku do udostępnionego przepisu.", Toast.LENGTH_LONG).show()
+            incoming = link?.let { ImportRequest(Uri.parse(it)) }
+            return
+        }
         incoming = uri?.let { ImportRequest(it) }
     }
 
@@ -326,6 +334,7 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
     val needsStarterSetup = remember { storageReady && (!recipeFile(context).exists() || !prefs.getBoolean("starter_pack_v9_initialized", false)) }
     var preparingStarter by remember { mutableStateOf(needsStarterSetup) }
     var migratingPhotos by remember { mutableStateOf(needsMigration) }
+    var linkInput by rememberSaveable { mutableStateOf<String?>(null) }
     var fileBusy by remember { mutableStateOf(needsMigration || needsStarterSetup) }
     var checkedIngredients by rememberSaveable { mutableStateOf(arrayListOf<Int>()) }
     val timer = rememberKitchenTimer()
@@ -457,9 +466,16 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
         fileBusy = true
         try {
             val imported = withContext(Dispatchers.IO) {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: error("Nie można otworzyć pliku.")
-                val raw = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val raw = if (uri.scheme == "https") {
+                    val key = requireNotNull(shareId(uri.toString())) { "Nieprawidłowy link." }
+                    val payload = serverRequest("share/$key")
+                    require(payload.optJSONArray("recipes")?.length() == 1) { "Brak przepisu w linku." }
+                    payload.toString()
+                } else {
+                    require(uri.scheme == "content" || uri.scheme == "file") { "Nieobsługiwany adres." }
+                    val input = context.contentResolver.openInputStream(uri) ?: error("Nie można otworzyć pliku.")
+                    input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
                 importRecipes(raw, context)
             }
             val merged = mergeImported(recipes, imported)
@@ -483,10 +499,27 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
         if (incoming != null && !fileBusy) {
             // Consume only once; use the app scope so changing fileBusy does not cancel the import.
             onIncomingConsumed()
-            scope.launch { performImport(incoming.uri) }
+            if (incoming.uri.scheme == "https") linkInput = incoming.uri.toString()
+            else scope.launch { performImport(incoming.uri) }
         }
     }
 
+    linkInput?.let { address ->
+        val valid = shareId(address.trim()) != null
+        AlertDialog(onDismissRequest = { linkInput = null },
+            title = { Text("Importuj przepis z linku") },
+            text = { Column {
+                Text("Wklej link udostępniony w Moich przepisach. Link działa przez 7 dni.")
+                OutlinedTextField(value = address, onValueChange = { linkInput = it },
+                    label = { Text("Link do przepisu") }, isError = address.isNotBlank() && !valid)
+                if (address.isNotBlank() && !valid) Text("Nieprawidłowy link do przepisu.")
+            } },
+            confirmButton = { TextButton(enabled = valid && !fileBusy, onClick = {
+                linkInput = null
+                scope.launch { performImport(Uri.parse(address.trim())) }
+            }) { Text("Importuj") } },
+            dismissButton = { TextButton(onClick = { linkInput = null }) { Text("Anuluj") } })
+    }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !fileBusy) scope.launch { performImport(uri) }
     }
@@ -628,6 +661,7 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                     "settings" -> SettingsScreen(stepMode, onMode = {
                         stepMode = it; prefs.edit().putBoolean("step_mode", it).apply()
                     },
+                        onLink = { linkInput = "" },
                         onImport = { importPicker.launch(arrayOf("*/*")) },
                         onExport = { exportSelection = ArrayList(recipes.map { it.id }); showExport = true },
                         onBackup = { exportIds = ArrayList(recipes.map { it.id }); exportPicker.launch("Kopia_przepisow.prze") },
@@ -705,6 +739,32 @@ fun RecipeApp(context: Context, incoming: ImportRequest?, onIncomingConsumed: ()
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(label, color = Muted)
+                        if (shareTargets.size == 1) {
+                            Text("Link zapisuje kopię ze zdjęciami na serwerze. Każdy z linkiem może ją pobrać przez 7 dni.", fontSize = 13.sp)
+                            Button(modifier = Modifier.fillMaxWidth(), enabled = !fileBusy, onClick = {
+                                shareIds = arrayListOf()
+                                fileBusy = true
+                                scope.launch {
+                                    try {
+                                        val url = withContext(Dispatchers.IO) {
+                                            val item = recipeToJson(shareTargets.single(), context, true)
+                                            val payload = JSONObject().put("format", "prze").put("version", 2)
+                                                .put("recipes", JSONArray().put(item))
+                                            serverRequest("share", payload).getString("url")
+                                        }
+                                        check(shareId(url) != null) { "Serwer zwrócił niepoprawny link." }
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, url)
+                                        }
+                                        context.startActivity(Intent.createChooser(send, "Udostępnij link"))
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (e: Exception) {
+                                        fileMessage = FileMessage("Nie udało się udostępnić linku", e.localizedMessage.orEmpty())
+                                    } finally { fileBusy = false }
+                                }
+                            }) { Text("Udostępnij link do przepisu") }
+                        }
                         Button(modifier = Modifier.fillMaxWidth(), enabled = !fileBusy, onClick = {
                             shareIds = arrayListOf()
                             scope.launch {
@@ -1026,7 +1086,7 @@ private fun SettingsRow(icon: ImageVector, label: String, enabled: Boolean = tru
 
 @Composable
 private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
-    onImport: () -> Unit, onExport: () -> Unit, onBackup: () -> Unit, onTheme: () -> Unit,
+    onLink: () -> Unit, onImport: () -> Unit, onExport: () -> Unit, onBackup: () -> Unit, onTheme: () -> Unit,
     onManual: () -> Unit, onServerImport: () -> Unit, onServerExport: () -> Unit, onClose: () -> Unit, busy: Boolean, hasRecipes: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
@@ -1054,6 +1114,7 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
             if (window == "files") AlertDialog(
                 onDismissRequest = { window = "" }, title = { Text("Import / Eksport") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsRow(Icons.Default.Share, "Importuj z linku", !busy) { window = ""; onLink() }
                     SettingsRow(Icons.Default.FileUpload, "Importuj plik .prze", !busy) { window = ""; onImport() }
                     SettingsRow(Icons.Default.FileDownload, "Eksportuj przepisy", !busy && hasRecipes) { window = ""; onExport() }
                     SettingsRow(Icons.Default.FileDownload, "Importuj z serwera", !busy) { window = ""; onServerImport() }
@@ -1064,7 +1125,7 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
             if (window == "contact") ContactForm { window = "" }
             if (window == "notes") AlertDialog(onDismissRequest = { window = "" },
                 title = { Text("Historia zmian") },
-                text = { Text("ver.7 · 30.12.2026\nW menu udostępniania możesz wysłać pojedynczy przepis na serwer.\n\nver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
+                text = { Text("ver.8 · 31.12.2026\nWysyłanie i import przepisów przez link ważny 7 dni.\n\nver.7 · 30.12.2026\nW menu udostępniania możesz wysłać pojedynczy przepis na serwer.\n\nver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
                 confirmButton = { TextButton({ window = "" }) { Text("Zamknij") } })
             SettingsRow(Icons.Default.Palette, "Motyw aplikacji", arrow = true, onClick = onTheme)
             SettingsRow(Icons.Default.Info, "Instrukcja obsługi", arrow = true, onClick = onManual)
@@ -1088,7 +1149,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
         "5. Składniki i kalkulator foremek" to "Zaznaczaj zebrane składniki — zostaną wyszarzone i przekreślone. Ikona kalkulatora pozwala przeliczyć ilości dla innego rozmiaru tortownicy lub blachy. Wybierz Przenieś do przepisu, aby pokazać wyniki; Wyczyść usuwa przeliczenia bez zmiany oryginalnego przepisu.",
         "6. Gotowanie krok po kroku" to "W Ustawieniach wybierz Krok po kroku, a w przepisie Rozpocznij gotowanie. Wstecz i Dalej zmieniają krok; ekran pozostaje włączony. Podpowiedź wskazuje rozpoznane składniki dla bieżącego kroku. Rozsuń lub zsuń dwa palce na tekście, aby zmienić jego rozmiar. Tryb Cały przepis pokazuje wszystkie kroki naraz.",
         "7. Czytanie i minutnik" to "Ikona głośnika włącza lub wyłącza czytanie kroków przy dostępnym polskim głosie Androida. Dotknij ikony minutnika, ustaw czas i uruchom. Zmiana kroku chowa panel, lecz odliczanie trwa i po zakończeniu rozlega się dzwonek. Ponownie dotknij ikony, aby zatrzymać lub sprawdzić czas.",
-        "8. Import i udostępnianie" to "W Ustawieniach wybierz Import / Eksport, następnie Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację, zapis pliku lub wysłanie przepisu na serwer do zatwierdzenia.",
+        "8. Import i udostępnianie" to "W przepisie wybierz Udostępnij link do przepisu. Odbiorca może otworzyć link przez 7 dni lub wkleić go w Import / Eksport → Importuj z linku. W Ustawieniach wybierz Import / Eksport, następnie Importuj plik .prze lub otwórz plik w menedżerze plików. Po imporcie pojawi się lista dodanych tytułów i kategorii. Ikona udostępniania u góry przepisu umożliwia wysłanie pliku .prze, wysłanie tekstu przez wybraną aplikację, zapis pliku lub wysłanie przepisu na serwer do zatwierdzenia.",
         "9. Eksport i kopia zapasowa" to "Eksportuj przepisy: zaznacz pojedyncze przepisy, wszystkie albo kategorię, wybierz Dalej, a następnie Wyślij plik, Wyślij tekst lub Zapisz plik. Kopia zapasowa zapisuje cały zbiór do pliku .prze. Zachowuj kopie poza aplikacją, zwłaszcza przed zmianą telefonu lub reinstalacją.",
         "10. Motyw aplikacji" to "W Ustawieniach wybierz Motyw aplikacji, aby przełączyć ciemny lub czarny motyw AMOLED. W tej samej sekcji zmienisz tryb wyświetlania. Przepisy są zapisane lokalnie; po usunięciu danych aplikacji potrzebujesz pliku kopii zapasowej.",
         "11. Wspólna baza" to "Importuj z serwera pozwala pobrać zatwierdzone przepisy. Eksportuj na serwer wysyła wybrane przepisy do moderacji. Internet jest wymagany."
@@ -1112,7 +1173,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.7", color = Accent, fontSize = 14.sp)
+            Text("ver.8", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1698,6 +1759,14 @@ fun FormFields(type: String, onType: (String) -> Unit, a: String, onA: (String) 
 
 private const val ADMIN_COOKIE = "__Host-recipe_admin="
 private const val SERVER_ORIGIN = "https://app.moje-przepisy.workers.dev"
+private fun shareId(url: String): String? {
+    val prefix = "$SERVER_ORIGIN/?share="
+    if (!url.startsWith(prefix)) return null
+    return url.removePrefix(prefix).takeIf {
+        it.matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"))
+    }
+}
+
 private class AdminLoginRequired(reason: String) : Exception(reason)
 
 private fun serverRequest(path: String, body: JSONObject? = null, token: String = "", method: String = if (body == null) "GET" else "POST"): JSONObject {
@@ -1727,6 +1796,9 @@ private fun serverRequest(path: String, body: JSONObject? = null, token: String 
         val code = connection.responseCode
         val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         val result = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+        if (path.startsWith("share/") && code == 404) error("Link wygasł lub nie istnieje.")
+        if (path == "share" && code == 413) error("Przepis przekracza 700 kB. Wyślij plik .prze.")
+        if (path == "share" && code == 429) error("Osiągnięto limit linków. Wyślij plik .prze.")
         if (code == 401) throw AdminLoginRequired(if (path == "admin/login") "Nieprawidłowy klucz administratora." else "Sesja wygasła. Zaloguj się ponownie.")
         check(code in 200..299) { result.optString("error", "Błąd HTTP " + code) }
         if (path == "admin/login") {
@@ -1970,7 +2042,7 @@ private fun ContactForm(close: () -> Unit) {
         confirmButton = { Button(enabled = !sending && title.isNotBlank() && description.isNotBlank(), onClick = {
             sending = true
             error = ""
-            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","7")
+            val body = JSONObject().put("title", title.trim()).put("description", description.trim()).put("platform","Android").put("version","8")
             scope.launch {
                 try {
                     check(withContext(Dispatchers.IO) { serverRequest("messages", body).optBoolean("ok") }) { "Brak potwierdzenia wysyłki" }
