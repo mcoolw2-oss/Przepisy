@@ -10,8 +10,8 @@ android {
         applicationId = "pl.przepisy.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.9"
+        versionCode = 13
+        versionName = "1.10"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

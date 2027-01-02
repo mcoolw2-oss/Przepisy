@@ -1125,12 +1125,13 @@ private fun SettingsScreen(stepMode: Boolean, onMode: (Boolean) -> Unit,
             if (window == "contact") ContactForm { window = "" }
             if (window == "notes") AlertDialog(onDismissRequest = { window = "" },
                 title = { Text("Historia zmian") },
-                text = { Text("ver.8 · 31.12.2026\nWysyłanie i import przepisów przez link ważny 7 dni.\n\nver.7 · 30.12.2026\nW menu udostępniania możesz wysłać pojedynczy przepis na serwer.\n\nver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
+                text = { Text("ver.9 · 02.01.2027\nSprawdzanie aktualizacji APK w ustawieniach.\n\nver.8 · 31.12.2026\nWysyłanie i import przepisów przez link ważny 7 dni.\n\nver.7 · 30.12.2026\nW menu udostępniania możesz wysłać pojedynczy przepis na serwer.\n\nver.6 · 30.12.2026\nLogowanie przez sesję administratora i uproszczone ustawienia bez pobierania APK.\n\nver.5 · 30.12.2026\nWszystkie opcje importu, eksportu i kopii zapasowej znajdziesz w jednym oknie. Dodaliśmy kontakt z administratorem i skrzynkę zgłoszeń.\n\nver.4\nWspólna baza przepisów i panel administratora.") },
                 confirmButton = { TextButton({ window = "" }) { Text("Zamknij") } })
             SettingsRow(Icons.Default.Palette, "Motyw aplikacji", arrow = true, onClick = onTheme)
             SettingsRow(Icons.Default.Info, "Instrukcja obsługi", arrow = true, onClick = onManual)
             SettingsRow(Icons.Default.Email, "Kontakt z administratorem", arrow = true) { window = "contact" }
             SettingsRow(Icons.Default.History, "Historia zmian (Release Notes)", arrow = true) { window = "notes" }
+            RecipeUpdatePanel()
 
         }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -1173,7 +1174,7 @@ private fun ManualScreen(onBack: () -> Unit, onAdmin: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-            Text("ver.8", color = Accent, fontSize = 14.sp)
+            Text("ver.9", color = Accent, fontSize = 14.sp)
         }
         TextButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Panel administratora") }
         Box(Modifier.fillMaxWidth().background(Panel).padding(16.dp)) {
@@ -2115,4 +2116,63 @@ private fun MessageBox(key: String, onCount: (Int) -> Unit, close: () -> Unit) {
             }
         } },
         confirmButton = { TextButton({ if (selected == null) close() else selected = null }, enabled = !busy) { Text(if (selected == null) "Zamknij" else "Wróć") } })
+}
+
+@Composable
+private fun RecipeUpdatePanel() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val info = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0) }
+    val version = info.versionName ?: "?"
+    val code = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+    var checking by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var download by remember { mutableStateOf<String?>(null) }
+    Text("Zainstalowana wersja: $version", color = Muted, fontSize = 14.sp)
+    SettingsRow(Icons.Default.Refresh, if (checking) "Sprawdzanie..." else "Sprawdź aktualizacje", !checking) {
+        checking = true
+        download = null
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val connection = java.net.URL("https://api.github.com/repos/mcoolw2-oss/Przepisy/releases/latest").openConnection() as java.net.HttpURLConnection
+                    connection.connectTimeout = 10000
+                    connection.readTimeout = 10000
+                    connection.setRequestProperty("Accept", "application/vnd.github+json")
+                    try {
+                        val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        val body = json.optString("body")
+                        val latestCode = Regex("versionCode: ([0-9]+)").find(body)?.groupValues?.get(1)?.toLongOrNull()
+                            ?: error("Brak informacji o wersji")
+                        val latestVersion = Regex("versionName: ([0-9.]+)").find(body)?.groupValues?.get(1) ?: error("Brak numeru wersji")
+                        val assets = json.getJSONArray("assets")
+                        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.first { it.optString("name") == "Moje_przepisy.apk" }
+                        Triple(latestCode, latestVersion, apk.getString("browser_download_url"))
+                    } finally { connection.disconnect() }
+                }
+                if (result.first > code) {
+                    download = result.third
+                    message = "Dostępna jest nowa wersja: ${result.second}. Zainstalowana: $version."
+                } else message = "Masz aktualną wersję aplikacji ($version)."
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = "Nie udało się sprawdzić aktualizacji. Spróbuj ponownie później." }
+            finally { checking = false }
+        }
+    }
+    if (message != null) AlertDialog(
+        onDismissRequest = { message = null },
+        title = { Text("Aktualizacje") },
+        text = { Text(message.orEmpty()) },
+        confirmButton = {
+            TextButton(onClick = {
+                val url = download
+                message = null
+                if (url != null) {
+                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    catch (e: Exception) { Toast.makeText(context, "Nie można otworzyć pobierania", Toast.LENGTH_SHORT).show() }
+                }
+            }) { Text(if (download != null) "Pobierz APK" else "OK") }
+        },
+        dismissButton = { if (download != null) TextButton(onClick = { message = null }) { Text("Anuluj") } }
+    )
 }
